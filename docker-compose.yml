@@ -1,0 +1,68 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: une-ai-postgres
+    environment:
+      POSTGRES_DB: une_ai_whatsapp
+      POSTGRES_USER: une_ai_user
+      POSTGRES_PASSWORD: une_ai_p@ssw0rd
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d
+      - ./database/backups:/backups
+    networks:
+      - une-ai-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U une_ai_user -d une_ai_whatsapp"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Redis for caching (optional but recommended)
+  redis:
+    image: redis:7-alpine
+    container_name: une-ai-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - une-ai-network
+    restart: unless-stopped
+
+  # Application
+  app:
+    build: .
+    container_name: une-ai-backend
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://une_ai_user:une_ai_p@ssw0rd@postgres:5432/une_ai_whatsapp
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./logs:/app/logs
+      - ./uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - une-ai-network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  une-ai-network:
+    driver: bridge
